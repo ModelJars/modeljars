@@ -19,6 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.integrallis.models.api.BackendConfiguration;
+import com.integrallis.models.api.OptimizationStatus;
+import com.integrallis.models.backend.purejava.PureJavaBackend;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +56,48 @@ class Lfm25EmbeddingIntegrationTest {
           runtime.model().embed(first),
           1e-6f,
           "Embedding must reset state between independent texts");
+    }
+  }
+
+  /**
+   * {@link ModelJars#NATIVE_EMBEDDING_KERNEL_PROPERTY}{@code =false} must keep embedding
+   * projections on the Vector API kernels. Models 0.5.24's {@code PureJavaBackend.load(Path,
+   * BackendConfiguration)} discovers the native kernel itself, so an off branch that calls it runs
+   * on the native kernel with the switch set.
+   */
+  @Test
+  void theEmbeddingOffSwitchKeepsProjectionsOffTheNativeKernel() {
+    Assumptions.assumeTrue(
+        Boolean.getBoolean("modeljars.integration.lfm25.live"),
+        "Run :modeljars:lfm25EmbeddingIntegrationTest to download and verify the pinned weights");
+    ModelJarDescriptor descriptor;
+    try (var runtime = ModelJars.openEmbeddingRuntime(MODEL)) {
+      descriptor = runtime.descriptor();
+    }
+    Path artifact = ModelJars.cachePath(descriptor, ModelLoadOptions.defaults().cacheDirectory());
+    String previous = System.getProperty(ModelJars.NATIVE_EMBEDDING_KERNEL_PROPERTY);
+    try {
+      System.setProperty(ModelJars.NATIVE_EMBEDDING_KERNEL_PROPERTY, "false");
+      assertEquals(OptimizationStatus.DISABLED, matrixKernelStatus(artifact), "switched off");
+      System.clearProperty(ModelJars.NATIVE_EMBEDDING_KERNEL_PROPERTY);
+      assertEquals(OptimizationStatus.ENABLED, matrixKernelStatus(artifact), "default");
+    } finally {
+      if (previous == null) {
+        System.clearProperty(ModelJars.NATIVE_EMBEDDING_KERNEL_PROPERTY);
+      } else {
+        System.setProperty(ModelJars.NATIVE_EMBEDDING_KERNEL_PROPERTY, previous);
+      }
+    }
+  }
+
+  private static OptimizationStatus matrixKernelStatus(Path artifact) {
+    try (PureJavaBackend backend =
+        ModelJars.openEmbeddingBackend(artifact, BackendConfiguration.empty())) {
+      return backend
+          .diagnostics()
+          .optimization(PureJavaBackend.NATIVE_BATCHED_MATRIX_KERNEL)
+          .orElseThrow()
+          .status();
     }
   }
 

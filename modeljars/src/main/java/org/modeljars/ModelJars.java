@@ -1706,7 +1706,7 @@ public final class ModelJars {
         () -> RuntimeFingerprint.capture().asEnvironment());
   }
 
-  private static Path cachePath(ModelJarDescriptor descriptor, Path cacheDirectory) {
+  static Path cachePath(ModelJarDescriptor descriptor, Path cacheDirectory) {
     boolean multiFile = !descriptor.files().isEmpty();
     boolean supported =
         descriptor.format().equals("gguf")
@@ -1768,10 +1768,11 @@ public final class ModelJars {
    * GgufBatchedMatrixKernel.none()}. Generation never had that problem: it sends native-qualified
    * models to {@code RustFfmBackend}, a branch embedding cannot reach.
    */
-  private static PureJavaBackend openEmbeddingBackend(
-      Path artifact, BackendConfiguration configuration) {
+  static PureJavaBackend openEmbeddingBackend(Path artifact, BackendConfiguration configuration) {
     if (!nativeEmbeddingKernelEnabled()) {
-      return PureJavaBackend.load(artifact, configuration);
+      // Supplied explicitly: since Models 0.5.24 the kernel-less overload discovers the native
+      // kernel itself, so calling it here would leave this switch with no effect.
+      return PureJavaBackend.load(artifact, configuration, GgufBatchedMatrixKernel.none());
     }
     GgufBatchedMatrixKernel kernel = RustGgufBatchedMatrixKernel.openBundled();
     try {

@@ -79,17 +79,25 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - name: Install JBang
+      - name: Stage and record the candidate runtime
         run: |
-          curl -Ls https://sh.jbang.dev | bash -s - app setup
-          echo "$HOME/.jbang/bin" >> "$GITHUB_PATH"
-      - name: Exercise the released model with default answer display
+          ./gradlew --no-daemon :modeljars:stageReasoningQualificationRuntime
+          mkdir -p reasoning-results/classes
+          cp build/reports/release-dependencies/train.json reasoning-results/runtime-dependencies.json
+          sha256sum build/reasoning-qualification-runtime/lib/*.jar > reasoning-results/runtime-sha256.txt
+          # Compile directly so the historical examples' JBang //DEPS cannot select an older runtime.
+          javac --add-modules=jdk.incubator.vector \
+            -cp 'build/reasoning-qualification-runtime/lib/*' -d reasoning-results/classes \
+            tools/reasoning-audit/ReasoningCatalogProbe.java \
+            examples/flint/ggml-org-flint-chat-demo.java
+      - name: Exercise the candidate runtime with default answer display
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           JAVA_TOOL_OPTIONS: -Xmx8g -Dmodels.native.kernels.threads=8 -Dmodels.purejava.maxContextLength=2048 -Dmodeljars.demo.maxTokens=512
         run: |
-          mkdir -p reasoning-results
-          jbang tools/reasoning-audit/ReasoningCatalogProbe.java \
+          java --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED \
+            -cp 'reasoning-results/classes:build/reasoning-qualification-runtime/lib/*' \
+            ReasoningCatalogProbe \
             facebook_mobilemoe_s_qat_int4_g32 reasoning-results/mobilemoe.json \
             > reasoning-results/mobilemoe.log 2>&1
           python3 - <<'PYTHON'

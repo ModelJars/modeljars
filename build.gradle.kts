@@ -7457,6 +7457,23 @@ tasks.named("verifyReleaseBundle") { dependsOn(verifyPublishedConsumerGraph) }
 // Isolated, hash-recordable runtime payload for pre-merge vision qualification.
 // Release dependency verification remains unchanged and still rejects source substitution.
 project(":modeljars") {
+    val reasoningAuditDependencies = configurations.create("reasoningAuditDependencies") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+    }
+    dependencies.add(reasoningAuditDependencies.name,
+        "com.fasterxml.jackson.core:jackson-databind:$sharedJacksonVersion")
+    tasks.register<Sync>("stageReasoningQualificationRuntime") {
+        group = "verification"
+        description = "Stage the candidate runtime and catalog for the reasoning display audit"
+        dependsOn(rootProject.tasks.named("verifyReleaseTrain"))
+        from(configurations.named("runtimeClasspath"))
+        from(reasoningAuditDependencies)
+        from(tasks.named("jar"))
+        from(project(":modeljars-catalog").tasks.named("jar"))
+        into(rootProject.layout.buildDirectory.dir("reasoning-qualification-runtime/lib"))
+    }
+
     tasks.register<Sync>("stageVisionQualificationRuntime") {
         group = "verification"
         description = "Stage the exact runtime for remote vision qualification"

@@ -17,6 +17,35 @@ async function authoritativeVersions() {
   return { modeljars: read("modeljarsVersion"), models: read("modelsVersion"), vectors: read("vectorsVersion") };
 }
 
+test("every Gradle lockfile pins the configured Models and Vectors versions", async () => {
+  const expected = await authoritativeVersions();
+  const stale = [];
+  let checked = 0;
+  for (const item of await readdir(repositoryRoot, { withFileTypes: true })) {
+    if (!item.isDirectory() || SKIP_DIRECTORIES.has(item.name)) continue;
+    const relative = path.join(item.name, "gradle.lockfile");
+    let contents;
+    try {
+      contents = await readFile(path.join(repositoryRoot, relative), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    checked++;
+    for (const line of contents.split(/\r?\n/)) {
+      const match = line.match(/^com\.integrallis:((?:models|backend|vectors)(?:-[^:]+)?):([^=]+)=(.+)$/);
+      if (!match) continue;
+      const [, artifact, version, configurations] = match;
+      const family = artifact === "vectors" || artifact.startsWith("vectors-") ? "vectors" : "models";
+      if (version !== expected[family]) {
+        stale.push(`${relative}: com.integrallis:${artifact}:${version} (${configurations}; expected ${expected[family]})`);
+      }
+    }
+  }
+  assert.ok(checked > 0, "Expected module Gradle lockfiles to audit");
+  assert.deepEqual(stale.sort(), [], `Stale dependency locks:\n  ${stale.sort().join("\n  ")}`);
+});
+
 const SKIP_DIRECTORIES = new Set([
   "build", "node_modules", ".git", ".gradle", "benchmark-results", "catalog",
 ]);

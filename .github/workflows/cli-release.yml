@@ -88,7 +88,13 @@ jobs:
           # Preserve the released CLI's minimum OS when the build runner advances.
           MACOSX_DEPLOYMENT_TARGET: "15.0"
         run: |
+          native_args=()
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            native_args+=("--env-native=MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET}")
+            native_args+=("--build-args=-H:NativeLinkerOption=-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET}")
+          fi
           ./gradlew --no-daemon :modeljars-cli:spotlessCheck :modeljars-cli:test :modeljars-cli:nativeCompile \
+            "${native_args[@]}" \
             "-PmodeljarsVersion=${MODELJARS_VERSION}"
           binary="modeljars-cli/build/native/nativeCompile/${{ matrix.executable }}"
           if [ "${{ runner.os }}" = "macOS" ]; then

@@ -42,6 +42,25 @@ import java.util.Objects;
  * <p>This is the fourth capability runtime alongside generation, embedding, reranking and speech,
  * and it exists for the same reason they do: the qualification a decision model needs, and the call
  * it answers, are not the ones a chat model needs.
+ *
+ * <h2>Thread ownership, interruption and timeouts</h2>
+ *
+ * <p>Calls on one runtime must be serialized by the caller, including {@link #close()}. A runtime
+ * holds mutable backend state and a shared-prefix resumption point; abandoning a wait does not
+ * release ownership of either. Wait for the active call to finish before another call, reuse or
+ * close, even when a caller's deadline has expired.
+ *
+ * <p>This runtime does not implement cooperative cancellation or poll the interrupt flag between
+ * questions. With Models 0.5.28 or newer, {@link InferenceBackend}'s interrupt contract applies: an
+ * interrupt does not cancel inference, the call completes normally, and the interrupt status
+ * remains set. It does not make a timed-out decision finish sooner. Older Models versions can leave
+ * workers active or expert files closed after interruption; do not interrupt inference when using
+ * those versions. The Models dependency actually resolved at runtime determines this behavior,
+ * including when an application overrides the catalog's dependency version.
+ *
+ * <p>A timeout can bound the caller's wait and discard the late result. It cannot be used as
+ * evidence that inference stopped: in particular, {@code Future.cancel(true)} returning does not
+ * mean that the computation has exited or that this runtime can be reused or closed.
  */
 public final class ModelJarDecisionRuntime implements AutoCloseable {
 
@@ -199,6 +218,10 @@ public final class ModelJarDecisionRuntime implements AutoCloseable {
    * <p>A backend that says grouping pays off at this size answers the group in lockstep instead;
    * see {@link #MINIMUM_GROUP_SIZE_PROPERTY} for the measurements and how to force either path.
    *
+   * <p>Interruption is not cancellation: the batch does not stop between questions because the flag
+   * is set. The class-level interrupt contract and caller-serialization requirements apply to the
+   * entire batch, including grouped execution.
+   *
    * @param spaces the declared answer spaces, answered in order
    * @param state the evidence every question is asked against
    * @return one verdict per space, in the order given
@@ -240,7 +263,8 @@ public final class ModelJarDecisionRuntime implements AutoCloseable {
    *
    * <p>Identical work to {@link #decideAll(List, String)}: the state is prefilled once and resumed
    * per question, so its cost is paid once rather than once per question. Iteration order of the
-   * returned map follows the order given, so a caller that does depend on order still gets it.
+   * returned map follows the order given, so a caller that does depend on order still gets it. The
+   * same interruption and caller-serialization contract applies.
    *
    * @param questions the declared answer spaces, by the name each answer is read back under
    * @param state the evidence every question is asked against
@@ -383,6 +407,10 @@ public final class ModelJarDecisionRuntime implements AutoCloseable {
    * logits at the final position are normalised over themselves. Every answer slot is verified to
    * be one exact round-trip token first; a slot that merges with neighbouring text would read the
    * wrong logit and fail silently rather than loudly.
+   *
+   * <p>Interruption does not request cancellation or release this runtime for reuse. See the
+   * class-level contract for the required Models version and the distinction between a timeout of
+   * the caller's wait and completion of the active inference call.
    *
    * @param space the declared answer space, whose question is the criterion
    * @param state the evidence the decision is made against

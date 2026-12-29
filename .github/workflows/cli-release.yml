@@ -43,7 +43,7 @@ jobs:
             label: macos-x86_64
             executable: modeljars
             sdkman-platform: MAC_OSX
-          - runner: macos-15
+          - runner: macos-26
             label: macos-aarch64
             executable: modeljars
             sdkman-platform: MAC_ARM64
@@ -85,10 +85,19 @@ jobs:
         shell: bash
         env:
           MODELJARS_VERSION: ${{ steps.release.outputs.version }}
+          # Preserve the released CLI's minimum OS when the build runner advances.
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
         run: |
           ./gradlew --no-daemon :modeljars-cli:spotlessCheck :modeljars-cli:test :modeljars-cli:nativeCompile \
             "-PmodeljarsVersion=${MODELJARS_VERSION}"
           binary="modeljars-cli/build/native/nativeCompile/${{ matrix.executable }}"
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            minimum="$(otool -l "$binary" | awk '$1 == "minos" {print $2}')"
+            if [ "$minimum" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+              echo "::error::Native CLI targets macOS ${minimum:-unknown}; expected ${MACOSX_DEPLOYMENT_TARGET}"
+              exit 1
+            fi
+          fi
           "$binary" version
           "$binary" search gemma
           "$binary" models embedding --limit 1
